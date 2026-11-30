@@ -16,6 +16,53 @@ public class VirtualRoadData : MonoBehaviour
 
     //public bool Traffic => traffic;
 
+    public VirtualRoadPart[] parts = null;
+
+    public VirtualRoadPart GetPart(int i)
+    {
+        if (parts.Length == 0) return null;
+        while (i < 0)
+            i += parts.Length;
+        return parts[i % parts.Length];
+    }
+
+    public int NormalizeStep(int step)
+    {
+        if (parts.Length == 0) return step;
+        while (step < 0)
+            step += parts.Length;
+        return step % parts.Length;
+    }
+
+    public void Recalculate(bool withSide = true)
+    {
+        if (parts.Length < 2) return;
+        for (int i = 0; i < parts.Length; i++)
+        {
+            parts[i].forward = (GetPart(i + 1).position - GetPart(i).position).normalized;
+            if (withSide)
+                parts[i].side = Vector3.Cross(Vector3.up, (parts[i].forward + GetPart(i - 1).forward).normalized);
+        }
+    }
+
+    #region Service tools
+    public void ApplyTransform()
+    {
+        for (int i = 0; i < parts.Length; i++)
+            parts[i].position = transform.TransformPoint(parts[i].position);
+
+        float widthMult = (transform.localScale.x + transform.localScale.y + transform.localScale.z) / 3;
+        transform.localPosition = Vector3.zero;
+        transform.localRotation = Quaternion.identity;
+        transform.localScale = Vector3.one;
+
+        for (int i = 0; i < parts.Length; i++)
+        {
+            parts[i].position = transform.InverseTransformPoint(parts[i].position);
+            parts[i].width *= widthMult;
+        }
+    }
+    #endregion
 }
 
 [System.Serializable]
