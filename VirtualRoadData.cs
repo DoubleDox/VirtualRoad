@@ -45,6 +45,11 @@ public class VirtualRoadData : MonoBehaviour
         }
     }
 
+    public void SetLooped(bool isLooped)
+    {
+        looped = isLooped;
+    }
+
     #region Service tools
     public void ApplyTransform()
     {
