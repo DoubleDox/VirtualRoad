@@ -85,6 +85,8 @@ public class VirtualRoadPart
 
     public VirtualRoadPart[] ExtraSections { get => extraSections; set => extraSections = value; }
 
+    public int SectionsCount => (MultipleSections ? extraSections.Length : 0) + 1;
+
     public VirtualRoadPart()
     {
 
