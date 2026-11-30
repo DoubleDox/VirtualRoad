@@ -282,56 +282,144 @@ public class VirtualRoad : MonoBehaviour
     #endregion
 }
 
-[System.Serializable]
-public class VirtualRoadPart
+/// <summary>
+/// Hints stored in the low 16 bits of <see cref="VirtualRoadSection.flags"/>, shared by all projects.
+/// The upper 16 bits are free for project/importer data.
+/// </summary>
+[Flags]
+public enum VirtualRoadFlags
 {
-    // ??
-    public byte minType = 0;
+    None = 0,
+    /// <summary>AI shouldn't choose this section.</summary>
+    NoAI = 1 << 0,
+    /// <summary>Loose surface (dirt, grass, gravel): AI should expect less grip.</summary>
+    Offroad = 1 << 1,
+    PitLane = 1 << 2,
+    Shortcut = 1 << 3,
+}
 
+/// <summary>
+/// One drivable cross-section strip: centre, direction, sideways axis and width.
+/// A <see cref="VirtualRoadPart"/> is its main section; parallel paths at the same place are extra sections.
+/// </summary>
+[System.Serializable]
+public class VirtualRoadSection
+{
     public Vector3 position;
 
+    /// <summary>Unit vector pointing to the right of the driving direction.</summary>
     public Vector3 side;
 
     public Vector3 forward;
 
     public float width;
 
+    /// <summary>
+    /// Bits 0-15: package meanings (<see cref="VirtualRoadFlags"/>).
+    /// Bits 16-31: free for each project or importer (see <see cref="UserFlags"/>).
+    /// </summary>
+    public int flags;
+
+    public const int UserShift = 16;
+
     public virtual float Width => width;
 
-    VirtualRoadPart[] extraSections = null;
+    public bool HasFlag(VirtualRoadFlags f) => (flags & (int)f) != 0;
 
-    public VirtualRoadPart[] ExtraSections { get => extraSections; set => extraSections = value; }
+    public void SetFlag(VirtualRoadFlags f, bool on)
+    {
+        if (on) flags |= (int)f; else flags &= ~(int)f;
+    }
+
+    /// <summary>The project-defined upper 16 bits.</summary>
+    public int UserFlags
+    {
+        get => (int)((uint)flags >> UserShift);
+        set => flags = (flags & 0xFFFF) | (value << UserShift);
+    }
+
+    public VirtualRoadSection()
+    {
+
+    }
+
+    public VirtualRoadSection(Vector3 position)
+    {
+        this.position = position;
+    }
+
+    public Vector3 Right => position + side * width / 2;
+    public Vector3 Left => position - side * width / 2;
+
+    /// <summary>Signed distance of a point from the centre along <see cref="side"/> (positive = right).</summary>
+    public float Lateral(Vector3 posInVroadLocalSpace) => Vector3.Dot(posInVroadLocalSpace - position, side);
+
+    public void CopyFrom(VirtualRoadSection sourcePart, Transform sourceTransform, Transform myTransform)
+    {
+        position = myTransform.InverseTransformPoint(sourceTransform.TransformPoint(sourcePart.position));
+        side = myTransform.InverseTransformDirection(sourceTransform.TransformDirection(sourcePart.side));
+        forward = myTransform.InverseTransformDirection(sourceTransform.TransformDirection(sourcePart.forward));
+        width = myTransform.InverseTransformVector(sourceTransform.TransformVector(sourcePart.side * sourcePart.width)).magnitude;
+        flags = sourcePart.flags;
+    }
+
+    public void TransformBy(Matrix4x4 m, float widthMult)
+    {
+        position = m.MultiplyPoint3x4(position);
+        side = m.MultiplyVector(side).normalized;
+        forward = m.MultiplyVector(forward).normalized;
+        width *= widthMult;
+    }
+}
+
+[System.Serializable]
+public class VirtualRoadPart : VirtualRoadSection
+{
+    // Separate type (not VirtualRoadPart[]) so Unity can serialize it: a class can't contain arrays of itself.
+    [SerializeField]
+    VirtualRoadSection[] extraSections = null;
+
+    /// <summary>Parallel paths at this point (divided road, split around an obstacle), besides the main section.</summary>
+    public VirtualRoadSection[] ExtraSections { get => extraSections; set => extraSections = value; }
 
     public int SectionsCount => (MultipleSections ? extraSections.Length : 0) + 1;
+
+    public bool MultipleSections => extraSections != null && extraSections.Length > 0;
 
     public VirtualRoadPart()
     {
 
     }
 
-    public VirtualRoadPart(Vector3 position)
+    public VirtualRoadPart(Vector3 position) : base(position)
     {
-        this.position = position;
     }
-
 
     public void FromAnotherTransform(VirtualRoadPart sourcePart, Transform sourceTransform, Transform myTransform)
     {
-        position = myTransform.InverseTransformPoint(sourceTransform.TransformPoint(sourcePart.position));
-        side = myTransform.InverseTransformDirection(sourceTransform.TransformDirection(sourcePart.side));
-        forward = myTransform.InverseTransformDirection(sourceTransform.TransformDirection(sourcePart.forward));
-        width = myTransform.InverseTransformDirection(sourceTransform.TransformVector(sourcePart.side * sourcePart.width)).magnitude;
+        CopyFrom(sourcePart, sourceTransform, myTransform);
+        if (sourcePart.MultipleSections)
+        {
+            extraSections = new VirtualRoadSection[sourcePart.extraSections.Length];
+            for (int i = 0; i < extraSections.Length; i++)
+            {
+                extraSections[i] = new VirtualRoadSection();
+                extraSections[i].CopyFrom(sourcePart.extraSections[i], sourceTransform, myTransform);
+            }
+        }
+        else extraSections = null;
     }
 
+    /// <summary>Section index (0 = main) whose strip is closest to the point sideways.</summary>
     public int FindSection(Vector3 posInVroadLocalSpace)
     {
         int res = 0;
         if (MultipleSections)
         {
-            float dist = Vector3.Distance(position, posInVroadLocalSpace);
+            float dist = SideDistance(this, posInVroadLocalSpace);
             for (int i = 0; i < extraSections.Length; i++)
             {
-                float dist2 = Vector3.Distance(position, extraSections[i].position);
+                float dist2 = SideDistance(extraSections[i], posInVroadLocalSpace);
                 if (dist2 < dist)
                 {
                     dist = dist2;
@@ -341,10 +429,17 @@ public class VirtualRoadPart
         }
         return res;
     }
-    
-    public VirtualRoadPart GetSection(int section)
+
+    // 0 inside the strip, otherwise distance to its nearer edge; falls back to plain distance without a side axis
+    static float SideDistance(VirtualRoadSection s, Vector3 p)
     {
-        if (section > 0 && extraSections != null && section < extraSections.Length)
+        if (s.side.sqrMagnitude < 0.5f) return Vector3.Distance(s.position, p);
+        return Mathf.Max(0, Mathf.Abs(s.Lateral(p)) - s.width / 2);
+    }
+
+    public VirtualRoadSection GetSection(int section)
+    {
+        if (section > 0 && extraSections != null && section - 1 < extraSections.Length)
         {
             return extraSections[section - 1];
         }
@@ -355,11 +450,6 @@ public class VirtualRoadPart
     {
         return GetSection(section).position;
     }
-
-    public bool MultipleSections => extraSections != null && extraSections.Length > 0;
-
-    public Vector3 Right => position + side * width / 2;
-    public Vector3 Left => position - side * width / 2;
 }
 
 public enum VirtualRoadMarksMode
