@@ -9,6 +9,20 @@ public class VirtualRoadData : MonoBehaviour
 
     public static List<VirtualRoadData> Roads => roads;
 
+    public static int ActiveId = 0;
+    public static VirtualRoadData GetVirtualRoad()
+    {
+        if (roads.Count > 0)
+            return ActiveId > 0 ? roads.Find(r => r.trackId == ActiveId) : roads[0];
+        else
+            return null;
+    }
+
+    [SerializeField]
+    protected int trackId = 0;
+
+    //public int TrackId => trackId;
+
     [SerializeField]
     [Tooltip("true for circuit tracks")]
     protected bool looped = true;
@@ -26,9 +40,43 @@ public class VirtualRoadData : MonoBehaviour
     private VirtualRoadMarksMode marksMode = VirtualRoadMarksMode.Steps;
     public VirtualRoadMarksMode MarksMode { get { return marksMode; } set { marksMode = value; } }
 
+    [SerializeField]
+    protected bool isSub = false;
+
+    [SerializeField]
+    protected bool hasStartPoint = false;
+    public bool HasStartPoint { get => hasStartPoint; set => hasStartPoint = value; }
+
+    [SerializeField]
+    protected Vector3 startPoint;
+
+    public Vector3 StartPoint { get => startPoint; set => startPoint = value; }
+
     public VirtualRoadPart[] parts = null;
 
     float[] distances = null; // Length of distances = Length of parts
+
+    public static event Action<VirtualRoadData> OnVirtualRoadCreated;
+
+    public static event Action<VirtualRoadData> OnVirtualRoadDestroyed;
+
+    protected virtual void Awake()
+    {
+        if (!isSub)
+        {
+            roads.Add(this);
+            OnVirtualRoadCreated?.Invoke(this);
+        }
+    }
+
+    protected virtual void OnDestroy()
+    {
+        if (!isSub)
+        {
+            roads.Remove(this);
+            OnVirtualRoadDestroyed?.Invoke(this);
+        }
+    }
 
     public VirtualRoadPart GetPart(int i)
     {
@@ -65,6 +113,22 @@ public class VirtualRoadData : MonoBehaviour
     public virtual void Reverse()
     {
         parts = parts.Reverse().ToArray();
+    }
+
+
+    public virtual Bounds GetBounds()
+    {
+        Bounds b = new Bounds();
+        if (parts.Length > 0)
+        {
+            b = new Bounds(parts[0].position, Vector3.zero);
+            for (int i = 1; i < parts.Length; i++)
+            {
+                b.Encapsulate(parts[i].position);
+            }
+            return b;
+        }
+        return b;
     }
 
     #region Distance tools
