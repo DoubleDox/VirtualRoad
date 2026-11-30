@@ -3,14 +3,14 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 
-public class VirtualRoadData : MonoBehaviour
+public class VirtualRoad : MonoBehaviour
 {
-    protected static List<VirtualRoadData> roads = new List<VirtualRoadData>();
+    protected static List<VirtualRoad> roads = new List<VirtualRoad>();
 
-    public static List<VirtualRoadData> Roads => roads;
+    public static List<VirtualRoad> Roads => roads;
 
     public static int ActiveId = 0;
-    public static VirtualRoadData GetVirtualRoad()
+    public static VirtualRoad GetVirtualRoad()
     {
         if (roads.Count > 0)
             return ActiveId > 0 ? roads.Find(r => r.trackId == ActiveId) : roads[0];
@@ -56,9 +56,9 @@ public class VirtualRoadData : MonoBehaviour
 
     float[] distances = null; // Length of distances = Length of parts
 
-    public static event Action<VirtualRoadData> OnVirtualRoadCreated;
+    public static event Action<VirtualRoad> OnVirtualRoadCreated;
 
-    public static event Action<VirtualRoadData> OnVirtualRoadDestroyed;
+    public static event Action<VirtualRoad> OnVirtualRoadDestroyed;
 
     protected virtual void Awake()
     {
