@@ -60,6 +60,14 @@ public class VirtualRoad : MonoBehaviour
 
     public static event Action<VirtualRoad> OnVirtualRoadDestroyed;
 
+    // Static state survives entering Play Mode when domain reload is disabled
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics()
+    {
+        roads = new List<VirtualRoad>();
+        ActiveId = 0;
+    }
+
     protected virtual void Awake()
     {
         if (!isSub)
@@ -94,14 +102,34 @@ public class VirtualRoad : MonoBehaviour
         return step % parts.Length;
     }
 
+    /// <summary>
+    /// Recomputes forward (and optionally side) from part positions. Extra sections get the part's directions.
+    /// Open roads use one-sided differences at the ends instead of wrapping around.
+    /// </summary>
     public void Recalculate(bool withSide = true)
     {
-        if (parts.Length < 2) return;
-        for (int i = 0; i < parts.Length; i++)
+        InvalidateDistances();
+        if (parts == null || parts.Length < 2) return;
+        int n = parts.Length;
+        for (int i = 0; i < n; i++)
         {
-            parts[i].forward = (GetPart(i + 1).position - GetPart(i).position).normalized;
+            int next = looped || i < n - 1 ? i + 1 : i;
+            int cur = looped || i < n - 1 ? i : i - 1;
+            parts[i].forward = (GetPart(next).position - GetPart(cur).position).normalized;
+        }
+        for (int i = 0; i < n; i++)
+        {
             if (withSide)
-                parts[i].side = Vector3.Cross(Vector3.up, (parts[i].forward + GetPart(i - 1).forward).normalized);
+            {
+                Vector3 prevForward = looped || i > 0 ? GetPart(i - 1).forward : parts[i].forward;
+                parts[i].side = Vector3.Cross(Vector3.up, (parts[i].forward + prevForward).normalized).normalized;
+            }
+            if (parts[i].MultipleSections)
+                foreach (var s in parts[i].ExtraSections)
+                {
+                    s.forward = parts[i].forward;
+                    if (withSide) s.side = parts[i].side;
+                }
         }
     }
 
@@ -110,9 +138,18 @@ public class VirtualRoad : MonoBehaviour
         looped = isLooped;
     }
 
+    /// <summary>Reverses the driving direction (order, forward and side of every part and section).</summary>
     public virtual void Reverse()
     {
         parts = parts.Reverse().ToArray();
+        foreach (var p in parts)
+        {
+            p.forward = -p.forward;
+            p.side = -p.side;
+            if (p.MultipleSections)
+                foreach (var s in p.ExtraSections) { s.forward = -s.forward; s.side = -s.side; }
+        }
+        InvalidateDistances();
     }
 
 
@@ -133,14 +170,24 @@ public class VirtualRoad : MonoBehaviour
 
     #region Distance tools
 
+    /// <summary>Call after changing <see cref="parts"/> positions yourself (Recalculate/Reverse/ApplyTransform do it).</summary>
+    public void InvalidateDistances()
+    {
+        distances = null;
+    }
+
+    /// <summary>distances[i] = road length from part 0 to the end of segment i (part i to part i+1).
+    /// An open road has no closing segment, so its last entry equals the previous one.</summary>
     protected void CheckInitDistances()
     {
-        if (distances == null)
+        if (distances == null || distances.Length != parts.Length)
         {
             distances = new float[parts.Length];
             for (int i = 0; i < parts.Length; i++)
             {
-                distances[i] = (i > 0 ? distances[i - 1] : 0) + Vector3.Distance(parts[i].position, parts[(i + 1) % parts.Length].position);
+                bool closing = i == parts.Length - 1;
+                float seg = closing && !looped ? 0 : Vector3.Distance(parts[i].position, parts[(i + 1) % parts.Length].position);
+                distances[i] = (i > 0 ? distances[i - 1] : 0) + seg;
             }
         }
     }
@@ -155,6 +202,8 @@ public class VirtualRoad : MonoBehaviour
             distance -= distances[distances.Length - 1];
     }
 
+    /// <summary>Index of the part AHEAD of the given distance (the end of the segment it falls in).
+    /// Use <see cref="GetPartAtDist"/> for the fractional index of the part behind.</summary>
     public int GetPartAt(float dist)
     {
         ClampDistance(ref dist);
@@ -213,21 +262,22 @@ public class VirtualRoad : MonoBehaviour
     #endregion
 
     #region Service tools
+    /// <summary>Bakes this object's local position/rotation/scale into the parts and resets the local transform.</summary>
     public void ApplyTransform()
     {
-        for (int i = 0; i < parts.Length; i++)
-            parts[i].position = transform.TransformPoint(parts[i].position);
-
+        Matrix4x4 local = Matrix4x4.TRS(transform.localPosition, transform.localRotation, transform.localScale);
         float widthMult = (transform.localScale.x + transform.localScale.y + transform.localScale.z) / 3;
         transform.localPosition = Vector3.zero;
         transform.localRotation = Quaternion.identity;
         transform.localScale = Vector3.one;
 
-        for (int i = 0; i < parts.Length; i++)
+        foreach (var p in parts)
         {
-            parts[i].position = transform.InverseTransformPoint(parts[i].position);
-            parts[i].width *= widthMult;
+            p.TransformBy(local, widthMult);
+            if (p.MultipleSections)
+                foreach (var s in p.ExtraSections) s.TransformBy(local, widthMult);
         }
+        InvalidateDistances();
     }
     #endregion
 }
