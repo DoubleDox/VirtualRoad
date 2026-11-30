@@ -1,0 +1,12 @@
+{
+  "name": "com.doubledox.virtualroad",
+  "version": "1.0.0",
+  "displayName": "DoubleDox Virtual Road",
+  "description": "Script for track logic",
+  "keywords": [ ],
+  "author": {
+    "name": "DoubleDox",
+    "email": "me@doubledox.com",
+    "url": "https://doubledox.com"
+  }
+}
