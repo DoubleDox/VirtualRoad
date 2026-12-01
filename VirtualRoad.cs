@@ -52,7 +52,74 @@ public class VirtualRoad : MonoBehaviour
 
     public Vector3 StartPoint { get => startPoint; set => startPoint = value; }
 
+    [SerializeField]
+    [Tooltip("Starting grid slots in this object's local space (forward = driving direction); slot 0 = pole")]
+    protected Pose[] startGrid = null;
+
+    /// <summary>Starting grid slots in this object's local space; slot 0 = pole. Null/empty if unknown.
+    /// Not changed by <see cref="Reverse"/>: a reversed track has its own grid.</summary>
+    public Pose[] StartGrid { get => startGrid; set => startGrid = value; }
+
+    public bool HasStartGrid => startGrid != null && startGrid.Length > 0;
+
+    /// <summary>World pose of a grid slot (clamped to the available slots).</summary>
+    public Pose GetStartGridPose(int slot)
+    {
+        var g = startGrid[Mathf.Clamp(slot, 0, startGrid.Length - 1)];
+        return new Pose(transform.TransformPoint(g.position), transform.rotation * g.rotation);
+    }
+
     public VirtualRoadPart[] parts = null;
+
+    /// <summary>
+    /// Gates in passing order, independent of <see cref="parts"/>. With <see cref="VirtualRoadMarksMode.Steps"/> they
+    /// are extras (lap line, splits); with <see cref="VirtualRoadMarksMode.Checkpoints"/> they are the course and
+    /// <see cref="parts"/> may be empty. Local space.
+    /// </summary>
+    [Tooltip("Gates in passing order (lap line, splits, checkpoints); local space")]
+    public VirtualRoadGate[] gates = null;
+
+    public bool HasGates => gates != null && gates.Length > 0;
+
+    public VirtualRoadGate GetGate(int i)
+    {
+        if (!HasGates) return null;
+        i %= gates.Length;
+        return gates[i < 0 ? i + gates.Length : i];
+    }
+
+    /// <summary>Index of the gate after <paramref name="i"/>; wraps on looped roads, stays on the last one otherwise.</summary>
+    public int NextGate(int i)
+    {
+        if (!HasGates) return -1;
+        return looped ? (i + 1) % gates.Length : Mathf.Min(i + 1, gates.Length - 1);
+    }
+
+    /// <summary>First gate with the given flag, -1 if none.</summary>
+    public int FindGate(VirtualRoadGateFlags flag)
+    {
+        if (gates != null)
+            for (int i = 0; i < gates.Length; i++)
+                if (gates[i].HasFlag(flag)) return i;
+        return -1;
+    }
+
+    /// <summary>Sets <see cref="VirtualRoadGate.part"/> to the nearest part (or -1 without parts).</summary>
+    public void AssignGateParts()
+    {
+        if (gates == null) return;
+        foreach (var g in gates)
+        {
+            g.part = -1;
+            if (parts == null) continue;
+            float best = float.MaxValue;
+            for (int i = 0; i < parts.Length; i++)
+            {
+                float d = (parts[i].position - g.position).sqrMagnitude;
+                if (d < best) { best = d; g.part = i; }
+            }
+        }
+    }
 
     float[] distances = null; // Length of distances = Length of parts
 
@@ -138,7 +205,8 @@ public class VirtualRoad : MonoBehaviour
         looped = isLooped;
     }
 
-    /// <summary>Reverses the driving direction (order, forward and side of every part and section).</summary>
+    /// <summary>Reverses the driving direction (order, forward and side of every part and section, and the gates;
+    /// a start/finish gate stays first).</summary>
     public virtual void Reverse()
     {
         parts = parts.Reverse().ToArray();
@@ -148,6 +216,18 @@ public class VirtualRoad : MonoBehaviour
             p.side = -p.side;
             if (p.MultipleSections)
                 foreach (var s in p.ExtraSections) { s.forward = -s.forward; s.side = -s.side; }
+        }
+        if (HasGates)
+        {
+            var reversed = gates.Reverse().ToArray();
+            foreach (var g in reversed)
+            {
+                if (g.radius > 0) g.position += g.forward * (2 * g.radius); // keep the circle where it is
+                g.forward = -g.forward;
+            }
+            int start = Array.FindIndex(reversed, g => g.HasFlag(VirtualRoadGateFlags.StartFinish));
+            gates = start > 0 ? reversed.Skip(start).Concat(reversed.Take(start)).ToArray() : reversed;
+            AssignGateParts();
         }
         InvalidateDistances();
     }
@@ -232,6 +312,55 @@ public class VirtualRoad : MonoBehaviour
             {
                 GL.Vertex(parts[i].position - parts[i].side * parts[i].width / 2);
                 GL.Vertex(parts[i].position + parts[i].side * parts[i].width / 2);
+            }
+            if (parts[i].HasWalls)
+            {
+                // shoulders: strip edge -> wall
+                GL.Color(new Color(1f, 0.5f, 0f));
+                GL.Vertex(parts[i].Left);
+                GL.Vertex(parts[i].LeftWall);
+                GL.Vertex(parts[i].Right);
+                GL.Vertex(parts[i].RightWall);
+            }
+        }
+        if (HasStartGrid)
+        {
+            GL.Color(Color.green);
+            foreach (var g in startGrid)
+            {
+                Vector3 f = g.rotation * Vector3.forward, r = g.rotation * Vector3.right;
+                GL.Vertex(g.position - r);
+                GL.Vertex(g.position + r);
+                GL.Vertex(g.position);
+                GL.Vertex(g.position + f * 2);
+            }
+        }
+        if (HasGates)
+        {
+            foreach (var g in gates)
+            {
+                var col = g.HasFlag(VirtualRoadGateFlags.StartFinish) ? Color.red :
+                          g.HasFlag(VirtualRoadGateFlags.Optional) ? Color.gray : Color.cyan;
+                GL.Color(col);
+                if (g.width > 0)
+                {
+                    GL.Vertex(g.Left);
+                    GL.Vertex(g.Right);
+                    GL.Vertex(g.position);
+                    GL.Vertex(g.position + g.forward * Mathf.Max(g.width * 0.15f, 1f));
+                }
+                if (g.radius > 0)
+                {
+                    GL.Color(new Color(col.r, col.g, col.b, 0.35f));
+                    var c = g.CircleCenter;
+                    const int seg = 32;
+                    for (int k = 0; k < seg; k++)
+                    {
+                        float a0 = k * Mathf.PI * 2 / seg, a1 = (k + 1) * Mathf.PI * 2 / seg;
+                        GL.Vertex(c + new Vector3(Mathf.Cos(a0), 0, Mathf.Sin(a0)) * g.radius);
+                        GL.Vertex(c + new Vector3(Mathf.Cos(a1), 0, Mathf.Sin(a1)) * g.radius);
+                    }
+                }
             }
         }
         Gizmos.matrix = Matrix4x4.identity;
@@ -335,7 +464,8 @@ public class VirtualRoad : MonoBehaviour
     #endregion
 
     #region Service tools
-    /// <summary>Bakes this object's local position/rotation/scale into the parts and resets the local transform.</summary>
+    /// <summary>Bakes this object's local position/rotation/scale into the parts, start point, start grid and gates,
+    /// and resets the local transform.</summary>
     public void ApplyTransform()
     {
         Matrix4x4 local = Matrix4x4.TRS(transform.localPosition, transform.localRotation, transform.localScale);
@@ -350,6 +480,12 @@ public class VirtualRoad : MonoBehaviour
             if (p.MultipleSections)
                 foreach (var s in p.ExtraSections) s.TransformBy(local, widthMult);
         }
+        startPoint = local.MultiplyPoint3x4(startPoint);
+        if (gates != null)
+            foreach (var g in gates) g.TransformBy(local, widthMult);
+        if (startGrid != null)
+            for (int i = 0; i < startGrid.Length; i++)
+                startGrid[i] = new Pose(local.MultiplyPoint3x4(startGrid[i].position), local.rotation * startGrid[i].rotation);
         InvalidateDistances();
     }
     #endregion

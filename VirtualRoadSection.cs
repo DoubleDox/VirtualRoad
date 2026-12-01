@@ -34,6 +34,15 @@ public class VirtualRoadSection
 	public float width;
 
 	/// <summary>
+	/// Hard limits (walls, barriers, end of the usable area) measured from <see cref="position"/> along
+	/// -<see cref="side"/> (left) and +<see cref="side"/> (right). Usually at or beyond the strip edges (width / 2):
+	/// the room in between is a shoulder a car can use but AI shouldn't aim for. 0 = unknown.
+	/// </summary>
+	public float wallLeft, wallRight;
+
+	public bool HasWalls => wallLeft > 0 || wallRight > 0;
+
+	/// <summary>
 	/// Bits 0-15: package meanings (<see cref="VirtualRoadFlags"/>).
 	/// Bits 16-31: free for each project or importer (see <see cref="UserFlags"/>).
 	/// </summary>
@@ -70,6 +79,10 @@ public class VirtualRoadSection
 	public Vector3 Right => position + side * width / 2;
 	public Vector3 Left => position - side * width / 2;
 
+	/// <summary>Wall positions; the strip edges when the wall is unknown.</summary>
+	public Vector3 RightWall => position + side * (wallRight > 0 ? wallRight : width / 2);
+	public Vector3 LeftWall => position - side * (wallLeft > 0 ? wallLeft : width / 2);
+
 	/// <summary>Signed distance of a point from the centre along <see cref="side"/> (positive = right).</summary>
 	public float Lateral(Vector3 posInVroadLocalSpace) => Vector3.Dot(posInVroadLocalSpace - position, side);
 
@@ -79,6 +92,8 @@ public class VirtualRoadSection
 		side = myTransform.InverseTransformDirection(sourceTransform.TransformDirection(sourcePart.side));
 		forward = myTransform.InverseTransformDirection(sourceTransform.TransformDirection(sourcePart.forward));
 		width = myTransform.InverseTransformVector(sourceTransform.TransformVector(sourcePart.side * sourcePart.width)).magnitude;
+		wallLeft = myTransform.InverseTransformVector(sourceTransform.TransformVector(sourcePart.side * sourcePart.wallLeft)).magnitude;
+		wallRight = myTransform.InverseTransformVector(sourceTransform.TransformVector(sourcePart.side * sourcePart.wallRight)).magnitude;
 		flags = sourcePart.flags;
 	}
 
@@ -88,5 +103,7 @@ public class VirtualRoadSection
 		side = m.MultiplyVector(side).normalized;
 		forward = m.MultiplyVector(forward).normalized;
 		width *= widthMult;
+		wallLeft *= widthMult;
+		wallRight *= widthMult;
 	}
 }
