@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 
-public class VirtualRoad : MonoBehaviour
+public class VirtualRoad : VirtualRoadBranch
 {
     protected static List<VirtualRoad> roads = new List<VirtualRoad>();
 
@@ -24,10 +24,15 @@ public class VirtualRoad : MonoBehaviour
     //public int TrackId => trackId;
 
     [SerializeField]
+    private VirtualRoadBranch[] branches;
+
+    public VirtualRoadBranch[] Branches => branches;
+
+    [SerializeField]
     [Tooltip("true for circuit tracks")]
     protected bool looped = true;
 
-    public bool Looped => looped;
+    public override bool Looped => looped;
 
     [SerializeField]
     [Tooltip("If track allows traffic")]
@@ -41,7 +46,7 @@ public class VirtualRoad : MonoBehaviour
     public VirtualRoadMarksMode MarksMode { get { return marksMode; } set { marksMode = value; } }
 
     [SerializeField]
-    protected bool isSub = false;
+    protected bool isSub = false; // possibly is currently driven by separation of branches/main road
 
     [SerializeField]
     protected bool hasStartPoint = false;
@@ -52,9 +57,11 @@ public class VirtualRoad : MonoBehaviour
 
     public Vector3 StartPoint { get => startPoint; set => startPoint = value; }
 
-    public VirtualRoadPart[] parts = null;
-
+    #region Runtime
     float[] distances = null; // Length of distances = Length of parts
+
+    List<int> branchStarts = new List<int>();
+    #endregion
 
     public static event Action<VirtualRoad> OnVirtualRoadCreated;
 
@@ -75,6 +82,13 @@ public class VirtualRoad : MonoBehaviour
             roads.Add(this);
             OnVirtualRoadCreated?.Invoke(this);
         }
+
+        if (Branches != null && Branches.Length > 0)
+        {
+            BuildFromBranches();
+        }
+        else
+            branchStarts.Add(0);
     }
 
     protected virtual void OnDestroy()
@@ -84,14 +98,6 @@ public class VirtualRoad : MonoBehaviour
             roads.Remove(this);
             OnVirtualRoadDestroyed?.Invoke(this);
         }
-    }
-
-    public VirtualRoadPart GetPart(int i)
-    {
-        if (parts.Length == 0) return null;
-        while (i < 0)
-            i += parts.Length;
-        return parts[i % parts.Length];
     }
 
     public int NormalizeStep(int step)
@@ -150,96 +156,65 @@ public class VirtualRoad : MonoBehaviour
                 foreach (var s in p.ExtraSections) { s.forward = -s.forward; s.side = -s.side; }
         }
         InvalidateDistances();
+
+        for (int i = 0; i < branchStarts.Count; i++)
+            branchStarts[i] = parts.Length - branchStarts[i];
+        branchStarts.Reverse();
     }
 
-
-    public virtual Bounds GetBounds()
+    [ContextMenu("Build from branches")]
+    void BuildFromBranches()
     {
-        Bounds b = new Bounds();
-        if (parts.Length > 0)
+        List<VirtualRoadPart> parts = new List<VirtualRoadPart>();
+        for (int i = 0; i < Branches.Length; i++)
         {
-            b = new Bounds(parts[0].position, Vector3.zero);
-            for (int i = 1; i < parts.Length; i++)
+            if (Application.isPlaying)
+                branchStarts.Add(parts.Count);
+            bool reverse = false;
+
+            if (i > 0 && parts.Count > 0)
             {
-                b.Encapsulate(parts[i].position);
-            }
-            return b;
-        }
-        return b;
-    }
-
-#if UNITY_EDITOR
-    // Hovered > 0 - selected point
-    // Hovered < 0 - selected line
-    public int Hovered { get; set; }
-
-    private Material lineMaterial;
-
-    private void CreateLineMaterial()
-    {
-        if (lineMaterial != null) return;
-        Shader shader = Shader.Find("Hidden/Internal-Colored");
-        lineMaterial = new Material(shader);
-        lineMaterial.hideFlags = HideFlags.HideAndDontSave;
-        lineMaterial.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-        lineMaterial.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-        lineMaterial.SetInt("_ZTest", (int)UnityEngine.Rendering.CompareFunction.Always);
-        lineMaterial.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
-        lineMaterial.SetInt("_ZWrite", 0);
-    }
-
-    private void OnDrawGizmos()
-    {
-        if (parts == null) return;
-
-        if (Event.current.type == EventType.MouseDown && Event.current.button == 0 && Hovered != 0)
-        {
-            UnityEditor.Selection.activeGameObject = gameObject;
-        }
-
-        if (!lineMaterial) CreateLineMaterial();
-        GL.PushMatrix();
-        lineMaterial.SetPass(0);
-        GL.MultMatrix(transform.localToWorldMatrix);
-
-        GL.Begin(GL.LINES);
-        Gizmos.matrix = transform.localToWorldMatrix;
-
-        var defColor =
-            Array.IndexOf(UnityEditor.Selection.gameObjects, gameObject) >= 0 ? Color.yellow :
-            Color.white;
-        for (int i = 0; i < (looped ? parts.Length : parts.Length - 1); i++)
-        {
-            GL.Color(Hovered < 0 && -Hovered == i + 1 ? Color.red : defColor);
-            GL.Vertex(parts[i].position);
-            GL.Vertex(GetPart(i + 1).position);
-
-            GL.Color(Hovered > 0 && Hovered == i + 1 ? Color.red : defColor);
-            Gizmos.DrawSphere(parts[i].position, 0.5f / transform.lossyScale.magnitude);
-
-            if (parts[i].MultipleSections)
-            {
-                GL.Color(Color.purple);
-                for (int k = 0; k < parts[i].ExtraSections.Length; k++)
+                var last = parts[parts.Count - 1].position;
+                if (Vector3.Distance(last, Branches[i].parts[0].position) >
+                    Vector3.Distance(last, Branches[i].parts[Branches[i].parts.Length - 1].position))
                 {
-                    var ch = parts[i].ExtraSections[k];
-                    GL.Vertex(ch.position - ch.side * ch.width / 2);
-                    GL.Vertex(ch.position + ch.side * ch.width / 2);
+                    reverse = true;
                 }
             }
-            GL.Color(Color.white);
-            if (parts[i].width > 0)
+            else if (i == 0 && Branches.Length > 1)
             {
-                GL.Vertex(parts[i].position - parts[i].side * parts[i].width / 2);
-                GL.Vertex(parts[i].position + parts[i].side * parts[i].width / 2);
+                float s0s1 = Vector3.Distance(Branches[0].parts[0].position, Branches[1].parts[0].position);
+                float s0f1 = Vector3.Distance(Branches[0].parts[0].position, Branches[1].parts[Branches[1].parts.Length - 1].position);
+                float f0s1 = Vector3.Distance(Branches[0].parts[Branches[0].parts.Length - 1].position, Branches[1].parts[0].position);
+                float f0f1 = Vector3.Distance(Branches[0].parts[Branches[0].parts.Length - 1].position, Branches[1].parts[Branches[1].parts.Length - 1].position);
+                if (s0s1 + s0f1 < f0s1 + f0f1) // add 1 meter diff to prevent reversing on two cycling Branches
+                    reverse = true;
+            }
+
+            for (int k = 0; k < Branches[i].parts.Length; k++)
+            {
+                var pos = Branches[i].parts[reverse ? Branches[i].parts.Length - k - 1 : k];
+                var newPos = new VirtualRoadPart();
+                newPos.FromAnotherTransform(pos, Branches[i].transform, transform);
+                parts.Add(newPos);
             }
         }
-        Gizmos.matrix = Matrix4x4.identity;
-
-        GL.End();
-        GL.PopMatrix();
+        if (!looped && Application.isPlaying)
+            branchStarts.Add(parts.Count - 1);
+        this.parts = parts.ToArray();
     }
-#endif
+
+    public int GetNextBranchStart(int current)
+    {
+        int min = 0;
+        for (int i = 1; i < branchStarts.Count; i++)
+        {
+            if (Mathf.Min(Mathf.Abs(branchStarts[i] - current), Mathf.Abs(branchStarts[i] + parts.Length - current)) <
+                Mathf.Min(Mathf.Abs(branchStarts[min] - current), Mathf.Abs(branchStarts[min] + parts.Length - current)))
+                min = i;
+        }
+        return min;
+    }
 
     #region Distance tools
 
@@ -320,15 +295,33 @@ public class VirtualRoad : MonoBehaviour
         return Mathf.Lerp(pr > 0 ? distances[pr - 1] : 0, distances[pr], diff);
     }
 
-    public virtual float CalcRoadDistance()
+    public override Bounds GetBounds()
     {
-        float dist = 0;
-        for (int i = 0; i < (looped ? parts.Length : parts.Length - 1); i++)
+        Bounds b = base.GetBounds();
+        foreach (var vroad in Branches)
         {
-            var p1 = transform.TransformPoint(GetPart(i).position);
-            var p2 = transform.TransformPoint(GetPart(i + 1).position);
-            dist += Vector3.Distance(p1, p2);
+            var vrb = vroad.GetBounds();
+            if (vrb.size.sqrMagnitude > 0)
+            {
+                if (b.size.sqrMagnitude > 0)
+                    b.Encapsulate(vrb);
+                else
+                    b = vrb;
+            }
         }
+        return b;
+    }
+
+    public override float CalcRoadDistance()
+    {
+        var dist = base.CalcRoadDistance();
+
+        if (Branches != null && Branches.Length > 0)
+        {
+            foreach (var f in Branches)
+                dist += f.CalcRoadDistance();
+        }
+
         return dist;
     }
 
