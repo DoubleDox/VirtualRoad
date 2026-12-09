@@ -324,7 +324,8 @@ public class VirtualRoad : VirtualRoadBranch
         if (Branches != null && Branches.Length > 0)
         {
             foreach (var f in Branches)
-                dist += f.CalcRoadDistance();
+                if (f.type == VirtualRoadBranchType.Default)
+                    dist += f.CalcRoadDistance();
         }
 
         return dist;

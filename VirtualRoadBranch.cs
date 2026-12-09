@@ -49,11 +49,14 @@ public class VirtualRoadBranch : MonoBehaviour
     public virtual float CalcRoadDistance()
     {
         float dist = 0;
-        for (int i = 0; i < (Looped ? parts.Length : parts.Length - 1); i++)
+        if (parts != null)
         {
-            var p1 = transform.TransformPoint(GetPart(i).position);
-            var p2 = transform.TransformPoint(GetPart(i + 1).position);
-            dist += Vector3.Distance(p1, p2);
+            for (int i = 0; i < (Looped ? parts.Length : parts.Length - 1); i++)
+            {
+                var p1 = transform.TransformPoint(GetPart(i).position);
+                var p2 = transform.TransformPoint(GetPart(i + 1).position);
+                dist += Vector3.Distance(p1, p2);
+            }
         }
         return dist;
     }
