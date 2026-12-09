@@ -14,7 +14,7 @@ public enum VirtualRoadBranchType
 
 public class VirtualRoadBranch : MonoBehaviour
 {
-    public VirtualRoadBranch type;
+    public VirtualRoadBranchType type;
 
     #region Parts
 

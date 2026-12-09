@@ -57,6 +57,11 @@ public class VirtualRoad : VirtualRoadBranch
 
     public Vector3 StartPoint { get => startPoint; set => startPoint = value; }
 
+    [SerializeField]
+    protected Pose[] startGrid;
+
+    public Pose[] StartGrid { get => startGrid; set => startGrid = value; }
+
     #region Runtime
     float[] distances = null; // Length of distances = Length of parts
 
@@ -344,6 +349,25 @@ public class VirtualRoad : VirtualRoadBranch
                 foreach (var s in p.ExtraSections) s.TransformBy(local, widthMult);
         }
         InvalidateDistances();
+    }
+
+    public VirtualRoadBranch CreateBranch(VirtualRoadBranchType type = VirtualRoadBranchType.Default)
+    {
+        var inst = new GameObject();
+        inst.transform.SetParent(transform);
+        inst.transform.localPosition = Vector3.zero;
+
+        var vrb = inst.AddComponent<VirtualRoadBranch>();
+        vrb.type = type;
+
+        if (branches == null)
+            branches = new VirtualRoadBranch[1];
+        else
+            System.Array.Resize(ref branches, branches.Length);
+        
+        branches[^1] = vrb;
+
+        return vrb;
     }
     #endregion
 }
