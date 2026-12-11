@@ -88,7 +88,7 @@ public class VirtualRoad : VirtualRoadBranch
             OnVirtualRoadCreated?.Invoke(this);
         }
 
-        if (Branches != null && Branches.Length > 0)
+        if (branches != null && System.Array.Find(branches, b => b.type == VirtualRoadBranchType.Default) != null)
         {
             BuildFromBranches();
         }
@@ -171,7 +171,8 @@ public class VirtualRoad : VirtualRoadBranch
     void BuildFromBranches()
     {
         List<VirtualRoadPart> parts = new List<VirtualRoadPart>();
-        for (int i = 0; i < Branches.Length; i++)
+        var main = System.Array.FindAll(branches, b => b.type == VirtualRoadBranchType.Default);
+        for (int i = 0; i < main.Length; i++)
         {
             if (Application.isPlaying)
                 branchStarts.Add(parts.Count);
@@ -180,27 +181,27 @@ public class VirtualRoad : VirtualRoadBranch
             if (i > 0 && parts.Count > 0)
             {
                 var last = parts[parts.Count - 1].position;
-                if (Vector3.Distance(last, Branches[i].parts[0].position) >
-                    Vector3.Distance(last, Branches[i].parts[Branches[i].parts.Length - 1].position))
+                if (Vector3.Distance(last, main[i].parts[0].position) >
+                    Vector3.Distance(last, main[i].parts[main[i].parts.Length - 1].position))
                 {
                     reverse = true;
                 }
             }
-            else if (i == 0 && Branches.Length > 1)
+            else if (i == 0 && main.Length > 1)
             {
-                float s0s1 = Vector3.Distance(Branches[0].parts[0].position, Branches[1].parts[0].position);
-                float s0f1 = Vector3.Distance(Branches[0].parts[0].position, Branches[1].parts[Branches[1].parts.Length - 1].position);
-                float f0s1 = Vector3.Distance(Branches[0].parts[Branches[0].parts.Length - 1].position, Branches[1].parts[0].position);
-                float f0f1 = Vector3.Distance(Branches[0].parts[Branches[0].parts.Length - 1].position, Branches[1].parts[Branches[1].parts.Length - 1].position);
+                float s0s1 = Vector3.Distance(main[0].parts[0].position, main[1].parts[0].position);
+                float s0f1 = Vector3.Distance(main[0].parts[0].position, main[1].parts[main[1].parts.Length - 1].position);
+                float f0s1 = Vector3.Distance(main[0].parts[main[0].parts.Length - 1].position, main[1].parts[0].position);
+                float f0f1 = Vector3.Distance(main[0].parts[main[0].parts.Length - 1].position, main[1].parts[main[1].parts.Length - 1].position);
                 if (s0s1 + s0f1 < f0s1 + f0f1) // add 1 meter diff to prevent reversing on two cycling Branches
                     reverse = true;
             }
 
-            for (int k = 0; k < Branches[i].parts.Length; k++)
+            for (int k = 0; k < main[i].parts.Length; k++)
             {
-                var pos = Branches[i].parts[reverse ? Branches[i].parts.Length - k - 1 : k];
+                var pos = main[i].parts[reverse ? main[i].parts.Length - k - 1 : k];
                 var newPos = new VirtualRoadPart();
-                newPos.FromAnotherTransform(pos, Branches[i].transform, transform);
+                newPos.FromAnotherTransform(pos, main[i].transform, transform);
                 parts.Add(newPos);
             }
         }
@@ -303,7 +304,7 @@ public class VirtualRoad : VirtualRoadBranch
     public override Bounds GetBounds()
     {
         Bounds b = base.GetBounds();
-        foreach (var vroad in Branches)
+        foreach (var vroad in branches)
         {
             var vrb = vroad.GetBounds();
             if (vrb.size.sqrMagnitude > 0)
@@ -321,9 +322,9 @@ public class VirtualRoad : VirtualRoadBranch
     {
         var dist = base.CalcRoadDistance();
 
-        if (Branches != null && Branches.Length > 0)
+        if (branches != null && branches.Length > 0)
         {
-            foreach (var f in Branches)
+            foreach (var f in branches)
                 if (f.type == VirtualRoadBranchType.Default)
                     dist += f.CalcRoadDistance();
         }
