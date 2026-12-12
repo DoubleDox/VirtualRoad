@@ -357,14 +357,14 @@ public class VirtualRoad : VirtualRoadBranch
         var inst = new GameObject();
         inst.transform.SetParent(transform);
         inst.transform.localPosition = Vector3.zero;
-
+        inst.name = "branch_" + type;
         var vrb = inst.AddComponent<VirtualRoadBranch>();
         vrb.type = type;
 
         if (branches == null)
             branches = new VirtualRoadBranch[1];
         else
-            System.Array.Resize(ref branches, branches.Length);
+            System.Array.Resize(ref branches, branches.Length + 1);
         
         branches[^1] = vrb;
 
