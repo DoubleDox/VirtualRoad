@@ -356,8 +356,8 @@ public class VirtualRoad : VirtualRoadBranch
     public VirtualRoadBranch CreateBranch(VirtualRoadBranchType type = VirtualRoadBranchType.Default)
     {
         var inst = new GameObject();
-        inst.transform.SetParent(transform);
-        inst.transform.localPosition = Vector3.zero;
+        // identity local transform: branch parts are given in this road's local space
+        inst.transform.SetParent(transform, false);
         inst.name = "branch_" + type;
         var vrb = inst.AddComponent<VirtualRoadBranch>();
         vrb.type = type;
