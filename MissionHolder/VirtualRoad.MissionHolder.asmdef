@@ -1,0 +1,23 @@
+{
+    "name": "VirtualRoad.MissionHolder",
+    "rootNamespace": "",
+    "references": [
+        "GUID:b7a193609fcd8094994b2e2c9fdd8797",
+        "GUID:81cd19ff06e66a946b5b9a60ad16fed8"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [
+        {
+            "name": "com.doubledox.shared",
+            "expression": "",
+            "define": "UNITY_SHARED"
+        }
+    ],
+    "noEngineReferences": false
+}
